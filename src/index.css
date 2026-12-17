@@ -57,6 +57,7 @@ h1 { font-weight: 400; letter-spacing: -0.04em; line-height: 0.98; text-wrap: ba
 .btn-accent { background: var(--accent); color: var(--on-light); }
 .btn-accent.done { background: #b9f5c8; }
 .btn-wa { background: #25d366; color: #06210f; }
+.btn-icon { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linejoin: round; stroke-linecap: round; }
 .btn.round { width: 50px; padding: 0; }
 
 .top { padding: var(--s5) var(--gutter); }
@@ -209,7 +210,9 @@ h1 { font-weight: 400; letter-spacing: -0.04em; line-height: 0.98; text-wrap: ba
 
 .seg.deck-seg button { padding: var(--s1) var(--s2); line-height: 1.2; font-size: 13px; }
 
-::view-transition-group(*) { animation-duration: 0.55s; animation-timing-function: var(--ease); }
+.detail[open]::backdrop { animation: fade 0.25s backwards; }
+.detail.closing::backdrop { opacity: 0; transition: opacity 0.16s; }
+.detail-shot img { animation: fade 0.2s backwards; }
 
 @media (max-width: 900px) {
   .home, .contact, .studio-grid { grid-template-columns: minmax(0, 1fr); gap: var(--s7); min-height: 0; }

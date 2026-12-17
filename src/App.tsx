@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { flushSync } from "react-dom";
 import { works, type Work } from "./projects";
 
 const EMAIL = "mcdwebs4135@gmail.com";
@@ -26,10 +25,7 @@ const ext = (u?: string) =>
   u?.startsWith("http") ? { target: "_blank", rel: "noreferrer" } : {};
 const reduced = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-function morph(update: () => void) {
-  if (!document.startViewTransition || reduced()) return update();
-  document.startViewTransition(() => flushSync(update));
-}
+type Open = (w: Work, from?: Element | null) => void;
 
 /** A highlight whose leading edge moves first and trailing edge catches up. */
 function useLiquid(index: number) {
@@ -62,7 +58,7 @@ function Logo() {
   );
 }
 
-function TabBar({ tab, go, open }: { tab: Tab; go: (t: Tab) => void; open: (w: Work) => void }) {
+function TabBar({ tab, go, open }: { tab: Tab; go: (t: Tab) => void; open: Open }) {
   const [hover, setHover] = useState<number | null>(null);
   const [peek, setPeek] = useState(false);
   const active = TABS.findIndex((t) => t.id === tab);
@@ -158,7 +154,7 @@ function TabBar({ tab, go, open }: { tab: Tab; go: (t: Tab) => void; open: (w: W
   );
 }
 
-function Home({ go, open, sel }: { go: (t: Tab) => void; open: (w: Work) => void; sel: string | null }) {
+function Home({ go, open }: { go: (t: Tab) => void; open: Open }) {
   const [front, setFront] = useState(0);
   const latest = works.slice(0, 3);
   const seg = useLiquid(front);
@@ -199,14 +195,9 @@ function Home({ go, open, sel }: { go: (t: Tab) => void; open: (w: Work) => void
               className="deck-card"
               data-pos={pos}
               aria-label={pos ? `Bring ${w.title} to the front` : `Open ${w.title}`}
-              onClick={() => (pos ? setFront(k) : open(w))}
+              onClick={(e) => (pos ? setFront(k) : open(w, e.currentTarget))}
             >
-              <img
-                src={w.image}
-                alt=""
-                draggable={false}
-                style={{ viewTransitionName: pos === 0 && sel === null ? `shot-${w.id}` : "none" }}
-              />
+              <img src={w.image} alt="" draggable={false} />
               {pos === 0 && <span className="deck-open" aria-hidden="true">Open project ↗</span>}
             </button>
           );
@@ -226,7 +217,7 @@ function Home({ go, open, sel }: { go: (t: Tab) => void; open: (w: Work) => void
   );
 }
 
-function WorkScreen({ open }: { open: (w: Work) => void }) {
+function WorkScreen({ open }: { open: Open }) {
   return (
     <section className="work">
       <header className="screen-head">
@@ -237,8 +228,7 @@ function WorkScreen({ open }: { open: (w: Work) => void }) {
           <button
             key={w.id}
             className="tile"
-            style={{ viewTransitionName: `tile-${w.id}` }}
-            onClick={() => open(w)}
+            onClick={(e) => open(w, e.currentTarget.querySelector(".tile-shot"))}
           >
             <span className="tile-shot" data-shot={w.id}>
               <img src={w.image} alt="" loading="lazy" decoding="async" />
@@ -309,7 +299,10 @@ function Studio({ go }: { go: (t: Tab) => void }) {
               </li>
             ))}
           </ol>
-          <button className="btn btn-light" onClick={() => go("contact")}>Start this conversation</button>
+          <button className="btn btn-light" onClick={() => go("contact")}>
+            <svg className="btn-icon" viewBox="0 0 24 24" aria-hidden="true"><path d={TABS[3].icon} /></svg>
+            Start this conversation
+          </button>
         </div>
       </div>
     </section>
@@ -392,12 +385,43 @@ function Contact() {
   );
 }
 
-function Detail({ w, close, step }: { w: Work; close: () => void; step: (d: number) => void }) {
+function Detail({ w, from, onClosed, step }: { w: Work; from: DOMRect | null; onClosed: () => void; step: (d: number) => void }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const closing = useRef(false);
   useLayoutEffect(() => {
     const d = ref.current;
-    if (d && !d.open) d.showModal();
-  }, []);
+    if (!d || d.open) return;
+    d.showModal();
+    if (reduced()) return;
+    let start = "scale(0.94)";
+    if (from) {
+      const r = d.getBoundingClientRect();
+      const x = from.left + from.width / 2 - (r.left + r.width / 2);
+      const y = from.top + from.height / 2 - (r.top + r.height / 2);
+      start = `translate(${x}px, ${y}px) scale(${Math.min(1, Math.max(0.35, from.width / r.width))})`;
+    }
+    d.animate([{ transform: start, opacity: 0.2 }, { transform: "none", opacity: 1 }], {
+      duration: 320,
+      easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+    });
+  }, [from]);
+  // have the neighbours ready before the arrows are pressed
+  useEffect(() => {
+    const i = works.findIndex((x) => x.id === w.id);
+    for (const k of [1, works.length - 1]) new Image().src = works[(i + k) % works.length].image;
+  }, [w.id]);
+  const close = () => {
+    const d = ref.current;
+    if (closing.current) return;
+    if (!d || reduced()) return onClosed();
+    closing.current = true;
+    d.classList.add("closing");
+    d.animate([{ opacity: 1 }, { opacity: 0, transform: "scale(0.96)" }], {
+      duration: 160,
+      easing: "ease-out",
+      fill: "forwards",
+    }).finished.then(onClosed, onClosed);
+  };
   return (
     <dialog
       ref={ref}
@@ -412,7 +436,7 @@ function Detail({ w, close, step }: { w: Work; close: () => void; step: (d: numb
     >
       <div className="detail-body">
         <div className="detail-shot">
-          <img src={w.image} alt={`${w.title} website`} style={{ viewTransitionName: `shot-${w.id}` }} />
+          <img key={w.id} src={w.image} alt={`${w.title} website`} />
         </div>
         <div className="detail-info">
           <p>{w.category}{isLive(w) ? "" : " · Concept"}</p>
@@ -452,29 +476,15 @@ export default function App() {
   }, []);
 
   const go = useCallback((t: Tab) => { location.hash = t; }, []);
-  const open = useCallback((w: Work) => {
-    // tag the thumbnail so it can travel into the sheet
-    const src = document.querySelector<HTMLElement>(`[data-shot="${w.id}"] img`);
-    if (src) src.style.viewTransitionName = `shot-${w.id}`;
-    morph(() => {
-      if (src) src.style.viewTransitionName = "";
-      setSel(w.id);
-    });
+  const [from, setFrom] = useState<DOMRect | null>(null);
+  const open = useCallback<Open>((w, el) => {
+    setFrom(el?.getBoundingClientRect() ?? null);
+    setSel(w.id);
   }, []);
-  const close = useCallback(() => {
-    const id = sel;
-    let src: HTMLElement | null = null;
-    if (!document.startViewTransition || reduced()) return setSel(null);
-    const t = document.startViewTransition(() => {
-      flushSync(() => setSel(null));
-      src = document.querySelector<HTMLElement>(`[data-shot="${id}"] img`);
-      if (src) src.style.viewTransitionName = `shot-${id}`;
-    });
-    t.finished.finally(() => { if (src) src.style.viewTransitionName = ""; });
-  }, [sel]);
+  const close = useCallback(() => setSel(null), []);
   const step = (d: number) => {
     const i = works.findIndex((w) => w.id === sel);
-    morph(() => setSel(works[(i + d + works.length) % works.length].id));
+    setSel(works[(i + d + works.length) % works.length].id);
   };
   const selected = works.find((w) => w.id === sel);
 
@@ -484,13 +494,13 @@ export default function App() {
         <a href="#home" className="brand"><Logo />mcd webs</a>
       </header>
       <main key={tab} className="screen" style={{ "--dir": dir } as React.CSSProperties}>
-        {tab === "home" && <Home go={go} open={open} sel={sel} />}
+        {tab === "home" && <Home go={go} open={open} />}
         {tab === "work" && <WorkScreen open={open} />}
         {tab === "studio" && <Studio go={go} />}
         {tab === "contact" && <Contact />}
       </main>
       <TabBar tab={tab} go={go} open={open} />
-      {selected && <Detail w={selected} close={close} step={step} />}
+      {selected && <Detail w={selected} from={from} onClosed={close} step={step} />}
     </>
   );
 }
