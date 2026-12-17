@@ -1,23 +1,48 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { works, type Work } from "./projects";
+import { T, type Lang } from "./i18n";
+
+const LangContext = createContext<Lang>("en");
+const useLang = () => {
+  const lang = useContext(LangContext);
+  return { lang, t: T[lang], rtl: lang === "he" };
+};
+const localize = (w: Work, lang: Lang): Work => (lang === "he" ? { ...w, ...w.he } : w);
 
 const EMAIL = "mcdwebs4135@gmail.com";
 const WA_NUMBER = "972543644512";
-const WA_URL = `https://wa.me/${WA_NUMBER}?text=${encodeURIComponent(
-  "Hi, I found your portfolio and I’d like to talk about a project."
-)}`;
 
 type Tab = "home" | "work" | "studio" | "contact";
-const TABS: { id: Tab; label: string; icon: string }[] = [
-  { id: "home", label: "Home", icon: "M4 11l8-7 8 7v9h-5v-6H9v6H4z" },
-  { id: "work", label: "Work", icon: "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z" },
-  { id: "studio", label: "Studio", icon: "M12 3l9 5-9 5-9-5zM3 13l9 5 9-5" },
-  { id: "contact", label: "Say hi", icon: "M4 5h16v11H10l-6 4z" },
+type Route = { lang: Lang; tab: Tab };
+const TABS: { id: Tab; icon: string }[] = [
+  { id: "home", icon: "M4 11l8-7 8 7v9h-5v-6H9v6H4z" },
+  { id: "work", icon: "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z" },
+  { id: "studio", icon: "M12 3l9 5-9 5-9-5zM3 13l9 5 9-5" },
+  { id: "contact", icon: "M4 5h16v11H10l-6 4z" },
 ];
-const readTab = (): Tab => {
+const pathOf = ({ lang, tab }: Route) => {
+  const page = tab === "home" ? "" : `/${tab}`;
+  return lang === "he" ? `/he${page}` : page || "/";
+};
+const routeFromPath = (path: string): Route => {
+  const parts = path.split("/").filter(Boolean);
+  const lang: Lang = parts[0] === "he" ? "he" : "en";
+  if (lang === "he") parts.shift();
+  return { lang, tab: TABS.find((t) => t.id === parts[0])?.id ?? "home" };
+};
+// Set before React renders: the tab highlight measures itself and needs the right direction.
+const applyLang = (lang: Lang) => {
+  document.documentElement.lang = lang;
+  document.documentElement.dir = lang === "he" ? "rtl" : "ltr";
+};
+const readRoute = (): Route => {
+  // links shared before the site had real URLs: /#work, /#studio ...
   const h = location.hash.slice(1);
-  if (h === "layers" || h === "process") return "studio";
-  return TABS.find((t) => t.id === h)?.id ?? "home";
+  const legacy = h === "layers" || h === "process" ? "studio" : TABS.find((t) => t.id === h)?.id;
+  if (legacy) history.replaceState(null, "", pathOf({ lang: "en", tab: legacy }));
+  const route = routeFromPath(location.pathname);
+  applyLang(route.lang);
+  return route;
 };
 
 const isLive = (w: Work) => w.url?.startsWith("http") ?? false;
@@ -25,15 +50,22 @@ const ext = (u?: string) =>
   u?.startsWith("http") ? { target: "_blank", rel: "noreferrer" } : {};
 const reduced = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
+const Title = ({ w }: { w: Work }) =>
+  w.logo ? (
+    <img className="work-logo" src={w.logo.src} alt={w.title} style={{ height: `${w.logo.height}em` }} decoding="sync" />
+  ) : (
+    <>{w.title}</>
+  );
+
 type Open = (w: Work, from?: Element | null) => void;
 
 // Kept referenced so the browser holds on to them: Work then paints with its images in place.
 let warm: HTMLImageElement[] = [];
 function warmImages() {
   if (warm.length) return;
-  warm = works.map((w) => {
+  warm = works.flatMap((w) => (w.logo ? [w.image, w.logo.src] : [w.image])).map((src) => {
     const img = new Image();
-    img.src = w.image;
+    img.src = src;
     img.decode().catch(() => {});
     return img;
   });
@@ -41,6 +73,7 @@ function warmImages() {
 
 /** A highlight whose leading edge moves first and trailing edge catches up. */
 function useLiquid(index: number) {
+  const { rtl } = useLang();
   const ref = useRef<HTMLDivElement>(null);
   const prev = useRef(index);
   useLayoutEffect(() => {
@@ -52,13 +85,13 @@ function useLiquid(index: number) {
       root.style.setProperty("--l", `${el.offsetLeft}px`);
       root.style.setProperty("--r", `${root.clientWidth - el.offsetLeft - el.offsetWidth}px`);
     };
-    if (index !== prev.current) root.dataset.dir = index > prev.current ? "fwd" : "back";
+    if (index !== prev.current) root.dataset.dir = index > prev.current !== rtl ? "fwd" : "back";
     prev.current = index;
     place();
     const ro = new ResizeObserver(place);
     ro.observe(root);
     return () => ro.disconnect();
-  }, [index]);
+  }, [index, rtl]);
   return ref;
 }
 
@@ -71,6 +104,7 @@ function Logo() {
 }
 
 function TabBar({ tab, go, open }: { tab: Tab; go: (t: Tab) => void; open: Open }) {
+  const { lang, t: tx, rtl } = useLang();
   const [hover, setHover] = useState<number | null>(null);
   const [peek, setPeek] = useState(false);
   const active = TABS.findIndex((t) => t.id === tab);
@@ -79,7 +113,8 @@ function TabBar({ tab, go, open }: { tab: Tab; go: (t: Tab) => void; open: Open 
 
   const at = (x: number) => {
     const r = ref.current!.getBoundingClientRect();
-    return Math.min(TABS.length - 1, Math.max(0, Math.floor(((x - r.left) / r.width) * TABS.length)));
+    const offset = rtl ? r.right - x : x - r.left;
+    return Math.min(TABS.length - 1, Math.max(0, Math.floor((offset / r.width) * TABS.length)));
   };
   const end = () => {
     clearTimeout(g.current.timer);
@@ -99,7 +134,7 @@ function TabBar({ tab, go, open }: { tab: Tab; go: (t: Tab) => void; open: Open 
       <div className="dock">
         {peek && (
           <div className="peek" role="menu">
-            <p>Latest projects</p>
+            <p>{tx.latest}</p>
             {works.slice(0, 3).map((w, k) => (
               <button
                 key={w.id}
@@ -108,14 +143,14 @@ function TabBar({ tab, go, open }: { tab: Tab; go: (t: Tab) => void; open: Open 
                 onClick={() => { setPeek(false); open(w); }}
               >
                 <img src={w.image} alt="" />
-                {w.title}
+                {localize(w, lang).title}
               </button>
             ))}
           </div>
         )}
         <nav
           className={`tabs ${hover !== null ? "dragging" : ""}`}
-          aria-label="Main"
+          aria-label={tx.nav}
           ref={ref as React.RefObject<HTMLElement & HTMLDivElement>}
           onContextMenu={(e) => e.preventDefault()}
           onPointerDown={(e) => {
@@ -157,7 +192,7 @@ function TabBar({ tab, go, open }: { tab: Tab; go: (t: Tab) => void; open: Open 
               onClick={(e) => e.detail === 0 && go(t.id)}
             >
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d={t.icon} /></svg>
-              <span>{t.label}</span>
+              <span>{tx.tabs[t.id]}</span>
             </button>
           ))}
         </nav>
@@ -167,21 +202,19 @@ function TabBar({ tab, go, open }: { tab: Tab; go: (t: Tab) => void; open: Open 
 }
 
 function Home({ go, open }: { go: (t: Tab) => void; open: Open }) {
+  const { lang, t, rtl } = useLang();
   const [front, setFront] = useState(0);
-  const latest = works.slice(0, 3);
+  const latest = works.slice(0, 3).map((w) => localize(w, lang));
   const seg = useLiquid(front);
   const drag = useRef({ x: 0, swiped: false });
   return (
     <section className="home">
       <div className="home-copy">
-        <h1>Websites built to <em>grow</em> your business.</h1>
-        <p className="lede">
-          I’m Michael, founder of MCD Webs. I design and develop business websites,
-          online stores and web applications, from first concept to launch.
-        </p>
+        <h1>{t.home.h1[0]}<em>{t.home.h1[1]}</em>{t.home.h1[2]}</h1>
+        <p className="lede">{t.home.lede}</p>
         <div className="actions">
-          <button className="btn btn-light" onClick={() => go("work")}>View projects</button>
-          <button className="btn btn-quiet" onClick={() => go("contact")}>Start a project</button>
+          <button className="btn btn-light" onClick={() => go("work")}>{t.home.view}</button>
+          <button className="btn btn-quiet" onClick={() => go("contact")}>{t.home.start}</button>
         </div>
       </div>
       <div className="showcase">
@@ -192,7 +225,7 @@ function Home({ go, open }: { go: (t: Tab) => void; open: Open }) {
           const dx = e.clientX - drag.current.x;
           if (Math.abs(dx) < 40) return;
           drag.current.swiped = true;
-          setFront((front + (dx < 0 ? 1 : 2)) % 3);
+          setFront((front + (dx < 0 !== rtl ? 1 : 2)) % 3);
         }}
         onClickCapture={(e) => {
           if (drag.current.swiped && e.detail !== 0) e.stopPropagation();
@@ -206,16 +239,16 @@ function Home({ go, open }: { go: (t: Tab) => void; open: Open }) {
               key={w.id}
               className="deck-card"
               data-pos={pos}
-              aria-label={pos ? `Bring ${w.title} to the front` : `Open ${w.title}`}
+              aria-label={`${pos ? t.home.frontLabel : t.home.openLabel} ${w.title}`}
               onClick={(e) => (pos ? setFront(k) : open(w, e.currentTarget))}
             >
               <img src={w.image} alt="" draggable={false} />
-              {pos === 0 && <span className="deck-open" aria-hidden="true">Open project ↗</span>}
+              {pos === 0 && <span className="deck-open" aria-hidden="true">{t.home.open}</span>}
             </button>
           );
         })}
       </div>
-      <div className="seg deck-seg" ref={seg} role="group" aria-label="Choose a project">
+      <div className="seg deck-seg" ref={seg} role="group" aria-label={t.home.choose}>
         <span className="liquid" aria-hidden="true" />
         {latest.map((w, k) => (
           <button key={w.id} data-seg aria-pressed={k === front} onClick={() => setFront(k)}>
@@ -230,13 +263,14 @@ function Home({ go, open }: { go: (t: Tab) => void; open: Open }) {
 }
 
 function WorkScreen({ open }: { open: Open }) {
+  const { lang, t } = useLang();
   return (
     <section className="work">
       <header className="screen-head">
-        <h1>The <em>work</em></h1>
+        <h1>{t.work.h1[0]}<em>{t.work.h1[1]}</em>{t.work.h1[2]}</h1>
       </header>
       <div className="grid">
-        {works.map((w) => (
+        {works.map((x) => localize(x, lang)).map((w) => (
           <button
             key={w.id}
             className="tile"
@@ -246,8 +280,8 @@ function WorkScreen({ open }: { open: Open }) {
               <img src={w.image} alt="" decoding="sync" />
             </span>
             <span className="tile-meta">
-              <b>{w.title}</b>
-              <span>{w.category}{isLive(w) ? "" : " · Concept"}</span>
+              <b><Title w={w} /></b>
+              <span>{w.category}{isLive(w) ? "" : ` · ${t.work.concept}`}</span>
             </span>
           </button>
         ))}
@@ -256,24 +290,8 @@ function WorkScreen({ open }: { open: Open }) {
   );
 }
 
-const SERVICES = [
-  { t: "Websites", d: "For a business, a person or a place. Fast on a phone, easy to find on Google, in Hebrew, English or both." },
-  { t: "Online stores", d: "Products, cart and checkout that feel like your brand, plus a way for you to run it without calling me." },
-  { t: "Web apps", d: "When a site isn’t enough: accounts, bookings, marketplaces, dashboards. Reacho is one of these." },
-  { t: "Bots and automations", d: "The thing you copy and paste every week, done for you. Connected to the tools you already use." },
-];
-const CHAT = [
-  { me: false, t: "I have a business and an idea for a site. Not sure where to start." },
-  { me: true, t: "Start by telling me who it’s for and what you want them to do. That’s the whole brief." },
-  { me: false, t: "And then?" },
-  { me: true, t: "I show you the design before I write the code. We change it until it feels like you." },
-  { me: false, t: "When do I see it working?" },
-  { me: true, t: "While I build it. You get a link, you try it on your phone, you tell me what’s off." },
-  { me: false, t: "And after it’s live?" },
-  { me: true, t: "I’m still on WhatsApp." },
-];
-
 function Studio({ go }: { go: (t: Tab) => void }) {
+  const { t } = useLang();
   const [openRow, setOpenRow] = useState(0);
   const chat = useRef<HTMLOListElement>(null);
   const [seen, setSeen] = useState(false);
@@ -286,13 +304,13 @@ function Studio({ go }: { go: (t: Tab) => void }) {
   }, []);
   return (
     <section className="studio">
-      <h1 className="sr">Studio</h1>
+      <h1 className="sr">{t.studio.title}</h1>
       <div className="studio-grid">
         <div>
-          <h2>What I make</h2>
+          <h2>{t.studio.make}</h2>
           <ul className="rows">
-            {SERVICES.map((s, k) => (
-              <li key={s.t} className={k === openRow ? "on" : ""}>
+            {t.studio.services.map((s, k) => (
+              <li key={k} className={k === openRow ? "on" : ""}>
                 <button aria-expanded={k === openRow} onClick={() => setOpenRow(k === openRow ? -1 : k)}>
                   {s.t}<i aria-hidden="true" />
                 </button>
@@ -302,17 +320,17 @@ function Studio({ go }: { go: (t: Tab) => void }) {
           </ul>
         </div>
         <div>
-          <h2>How it goes</h2>
+          <h2>{t.studio.how}</h2>
           <ol className={`chat ${seen ? "" : "waiting"}`} ref={chat}>
-            {CHAT.map((m, k) => (
-              <li key={k} className={m.me ? "me" : "you"} style={{ "--i": k } as React.CSSProperties}>
-                <span className="sr">{m.me ? "Michael: " : "You: "}</span>{m.t}
+            {t.studio.chat.map((m, k) => (
+              <li key={k} className={k % 2 ? "me" : "you"} style={{ "--i": k } as React.CSSProperties}>
+                <span className="sr">{k % 2 ? t.studio.me : t.studio.you}</span>{m}
               </li>
             ))}
           </ol>
           <button className="btn btn-light" onClick={() => go("contact")}>
             <svg className="btn-icon" viewBox="0 0 24 24" aria-hidden="true"><path d={TABS[3].icon} /></svg>
-            Start this conversation
+            {t.studio.cta}
           </button>
         </div>
       </div>
@@ -321,17 +339,19 @@ function Studio({ go }: { go: (t: Tab) => void }) {
 }
 
 function Contact() {
+  const { t } = useLang();
+  const c = t.contact;
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [message, setMessage] = useState("");
   const [state, setState] = useState<"idle" | "busy" | "done" | "error">("idle");
-  const [err, setErr] = useState("");
+  const [err, setErr] = useState<"missing" | "failed">("missing");
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!email || !message) {
       setState("error");
-      setErr("Please add your email and a message.");
+      setErr("missing");
       return;
     }
     setState("busy");
@@ -349,7 +369,7 @@ function Contact() {
       setMessage("");
     } catch {
       setState("error");
-      setErr("Couldn’t send that. Please try again, or message me on WhatsApp.");
+      setErr("failed");
     }
   };
 
@@ -357,42 +377,42 @@ function Contact() {
     <section className="contact">
       <div>
         <header className="screen-head">
-          <h1>What are we <em>building?</em></h1>
+          <h1>{c.h1[0]}<em>{c.h1[1]}</em>{c.h1[2]}</h1>
         </header>
-        <p className="lede">A rough sentence is enough. I’ll come back with questions and a first idea.</p>
+        <p className="lede">{c.lede}</p>
         <div className="reach">
-          <a className="btn btn-wa" href={WA_URL} target="_blank" rel="noreferrer">Chat on WhatsApp</a>
+          <a className="btn btn-wa" href={`https://wa.me/${WA_NUMBER}?text=${encodeURIComponent(c.waText)}`} target="_blank" rel="noreferrer">{c.wa}</a>
           <a className="btn btn-quiet" href={`mailto:${EMAIL}`} title={EMAIL}>
             <svg className="btn-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18v12H3zM3 7l9 7 9-7" /></svg>
-            Email me
+            {c.mail}
           </a>
         </div>
       </div>
       <form className="composer" onSubmit={submit} noValidate>
         <label className="composer-main">
-          <span className="sr">Message</span>
+          <span className="sr">{c.message}</span>
           <textarea
             rows={5}
-            placeholder="I need a site for…"
+            placeholder={c.placeholder}
             value={message}
             onChange={(e) => setMessage(e.target.value)}
             required
           />
         </label>
         <label>
-          <span>Name</span>
+          <span>{c.name}</span>
           <input value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" />
         </label>
         <label>
-          <span>Email</span>
-          <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" required />
+          <span>{c.email}</span>
+          <input type="email" dir="ltr" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" required />
         </label>
         <button className={`btn btn-accent ${state}`} disabled={state === "busy"}>
-          {state === "busy" ? "Sending…" : state === "done" ? "Sent ✓" : "Send"}
+          {state === "busy" ? c.sending : state === "done" ? c.sent : c.send}
         </button>
         <p className="form-note" role="status" aria-live="polite">
-          {state === "done" && "Thanks! I’ll be in touch soon."}
-          {state === "error" && <span className="err">{err}</span>}
+          {state === "done" && c.thanks}
+          {state === "error" && <span className="err">{c[err]}</span>}
         </p>
       </form>
     </section>
@@ -400,6 +420,7 @@ function Contact() {
 }
 
 function Detail({ w, from, onClosed, step }: { w: Work; from: DOMRect | null; onClosed: () => void; step: (d: number) => void }) {
+  const { t, rtl } = useLang();
   const ref = useRef<HTMLDialogElement>(null);
   const closing = useRef(false);
   useLayoutEffect(() => {
@@ -444,35 +465,37 @@ function Detail({ w, from, onClosed, step }: { w: Work; from: DOMRect | null; on
       onCancel={(e) => { e.preventDefault(); close(); }}
       onClick={(e) => e.target === e.currentTarget && close()}
       onKeyDown={(e) => {
-        if (e.key === "ArrowRight") step(1);
-        if (e.key === "ArrowLeft") step(-1);
+        if (e.key === "ArrowRight") step(rtl ? -1 : 1);
+        if (e.key === "ArrowLeft") step(rtl ? 1 : -1);
       }}
     >
       <div className="detail-body">
         <div className="detail-shot">
-          <img key={w.id} src={w.image} alt={`${w.title} website`} />
+          <img key={w.id} src={w.image} alt={w.title} />
         </div>
         <div className="detail-info">
-          <p>{w.category}{isLive(w) ? "" : " · Concept"}</p>
-          <h2 id="detail-title">{w.title}</h2>
+          <p>{w.category}{isLive(w) ? "" : ` · ${t.work.concept}`}</p>
+          <h2 id="detail-title"><Title w={w} /></h2>
           <p className="detail-blurb">{w.blurb}</p>
           <div className="detail-actions">
-            <a className="btn btn-light" href={w.url} {...ext(w.url)}>Visit site ↗</a>
-            <button className="btn btn-quiet round" onClick={() => step(-1)} aria-label="Previous project">←</button>
-            <button className="btn btn-quiet round" onClick={() => step(1)} aria-label="Next project">→</button>
+            <a className="btn btn-light" href={w.url} {...ext(w.url)}>{t.detail.visit}</a>
+            <button className="btn btn-quiet round" onClick={() => step(-1)} aria-label={t.detail.prev}>{t.detail.back}</button>
+            <button className="btn btn-quiet round" onClick={() => step(1)} aria-label={t.detail.next}>{t.detail.forward}</button>
           </div>
         </div>
-        <button className="detail-close" onClick={close} aria-label="Close">✕</button>
+        <button className="detail-close" onClick={close} aria-label={t.detail.close}>✕</button>
       </div>
     </dialog>
   );
 }
 
-export default function App() {
-  const [tab, setTab] = useState<Tab>(readTab);
+export default function App({ path }: { path?: string }) {
+  const [route, setRoute] = useState<Route>(() => (path ? routeFromPath(path) : readRoute()));
+  const { lang, tab } = route;
+  const rtl = lang === "he";
   const [dir, setDir] = useState(1);
   const [sel, setSel] = useState<string | null>(null);
-  const current = useRef(tab);
+  const current = useRef(route);
 
   useEffect(() => {
     // after the first screen has had a moment to load its own images
@@ -482,20 +505,29 @@ export default function App() {
 
   useEffect(() => {
     const on = () => {
-      const next = readTab();
+      const next = readRoute();
       const idx = (t: Tab) => TABS.findIndex((x) => x.id === t);
-      if (next === current.current) return;
-      setDir(idx(next) > idx(current.current) ? 1 : -1);
+      const prev = current.current;
       current.current = next;
-      setTab(next);
+      setRoute(next);
+      if (next.tab === prev.tab) return;
+      setDir(idx(next.tab) > idx(prev.tab) ? 1 : -1);
       setSel(null);
       scrollTo(0, 0);
     };
-    addEventListener("hashchange", on);
-    return () => removeEventListener("hashchange", on);
+    addEventListener("popstate", on);
+    return () => removeEventListener("popstate", on);
   }, []);
 
-  const go = useCallback((t: Tab) => { location.hash = t; }, []);
+  useEffect(() => {
+    document.title = T[lang].meta[tab].title;
+  }, [lang, tab]);
+
+  const navigate = useCallback((to: Route) => {
+    if (location.pathname !== pathOf(to)) history.pushState(null, "", pathOf(to));
+    dispatchEvent(new PopStateEvent("popstate"));
+  }, []);
+  const go = useCallback((t: Tab) => navigate({ lang, tab: t }), [lang, navigate]);
   const [from, setFrom] = useState<DOMRect | null>(null);
   const open = useCallback<Open>((w, el) => {
     setFrom(el?.getBoundingClientRect() ?? null);
@@ -507,20 +539,34 @@ export default function App() {
     setSel(works[(i + d + works.length) % works.length].id);
   };
   const selected = works.find((w) => w.id === sel);
+  const link = (to: Route) => ({
+    href: pathOf(to),
+    onClick: (e: React.MouseEvent) => {
+      if (e.metaKey || e.ctrlKey || e.shiftKey) return;
+      e.preventDefault();
+      navigate(to);
+    },
+  });
+  const other: Lang = rtl ? "en" : "he";
 
   return (
-    <>
+    <LangContext.Provider value={lang}>
       <header className="top">
-        <a href="#home" className="brand"><Logo />mcd webs</a>
+        <a {...link({ lang, tab: "home" })} className="brand">
+          <Logo />mcd webs
+        </a>
+        <a {...link({ lang: other, tab })} className="lang" lang={other}>
+          {T[lang].switchTo}
+        </a>
       </header>
-      <main key={tab} className="screen" style={{ "--dir": dir } as React.CSSProperties}>
+      <main key={tab} className="screen" style={{ "--dir": rtl ? -dir : dir } as React.CSSProperties}>
         {tab === "home" && <Home go={go} open={open} />}
         {tab === "work" && <WorkScreen open={open} />}
         {tab === "studio" && <Studio go={go} />}
         {tab === "contact" && <Contact />}
       </main>
       <TabBar tab={tab} go={go} open={open} />
-      {selected && <Detail w={selected} from={from} onClosed={close} step={step} />}
-    </>
+      {selected && <Detail w={localize(selected, lang)} from={from} onClosed={close} step={step} />}
+    </LangContext.Provider>
   );
 }
