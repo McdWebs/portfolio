@@ -150,7 +150,6 @@ h1 { font-weight: 400; letter-spacing: -0.04em; line-height: 0.98; text-wrap: ba
 .tile:first-child .tile-shot { aspect-ratio: 21 / 9; }
 .tile-shot img { width: 100%; height: 100%; object-fit: cover; object-position: top; transition: transform 0.9s var(--ease); }
 .tile:hover img { transform: scale(1.035); }
-.new { position: absolute; top: var(--s3); left: var(--s3); padding: 7px var(--s3); border-radius: var(--r-pill); background: var(--accent); color: var(--on-light); font-size: 12px; font-weight: 600; line-height: 1; }
 .tile-meta { display: grid; padding: 0 var(--s2); }
 .tile-meta b { font: 400 28px/1.1 var(--font-display); }
 .tile:first-child .tile-meta b { font-size: 40px; }

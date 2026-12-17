@@ -5,7 +5,6 @@ export type Work = {
   blurb: string;
   image: string;
   url?: string;
-  isNew?: boolean;
 };
 
 export const works: Work[] = [
@@ -18,7 +17,6 @@ export const works: Work[] = [
     // one of the 7 hero slides from the site, picked again on every page load
     image: `/work/lashonhara-${1 + Math.floor(Math.random() * 7)}.jpg`,
     url: "https://lashonhara.co.il/",
-    isNew: true,
   },
   {
     id: "02",
@@ -28,7 +26,6 @@ export const works: Work[] = [
       "A bilingual site for a home kitchen brand: cooking and sourdough workshops, recipes, a shop and a gallery, all in one place.",
     image: "/work/shoshi.jpg",
     url: "https://www.shoshihalperin.com/",
-    isNew: true,
   },
   {
     id: "03",
@@ -38,7 +35,6 @@ export const works: Work[] = [
       "A marketplace for verified home professionals: pick the job, see a fixed price up front, track the pro on the way and pay when it’s done.",
     image: "/work/reacho.jpg",
     url: "https://www.reacho.work/",
-    isNew: true,
   },
   {
     id: "04",

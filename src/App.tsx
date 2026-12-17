@@ -27,6 +27,18 @@ const reduced = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 type Open = (w: Work, from?: Element | null) => void;
 
+// Kept referenced so the browser holds on to them: Work then paints with its images in place.
+let warm: HTMLImageElement[] = [];
+function warmImages() {
+  if (warm.length) return;
+  warm = works.map((w) => {
+    const img = new Image();
+    img.src = w.image;
+    img.decode().catch(() => {});
+    return img;
+  });
+}
+
 /** A highlight whose leading edge moves first and trailing edge catches up. */
 function useLiquid(index: number) {
   const ref = useRef<HTMLDivElement>(null);
@@ -231,8 +243,7 @@ function WorkScreen({ open }: { open: Open }) {
             onClick={(e) => open(w, e.currentTarget.querySelector(".tile-shot"))}
           >
             <span className="tile-shot" data-shot={w.id}>
-              <img src={w.image} alt="" loading="lazy" decoding="async" />
-              {w.isNew && <span className="new">New</span>}
+              <img src={w.image} alt="" decoding="sync" />
             </span>
             <span className="tile-meta">
               <b>{w.title}</b>
@@ -462,6 +473,12 @@ export default function App() {
   const [dir, setDir] = useState(1);
   const [sel, setSel] = useState<string | null>(null);
   const current = useRef(tab);
+
+  useEffect(() => {
+    // after the first screen has had a moment to load its own images
+    const t = setTimeout(warmImages, 600);
+    return () => clearTimeout(t);
+  }, []);
 
   useEffect(() => {
     const on = () => {
