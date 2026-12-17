@@ -351,7 +351,10 @@ function Contact() {
         <p className="lede">A rough sentence is enough. I’ll come back with questions and a first idea.</p>
         <div className="reach">
           <a className="btn btn-wa" href={WA_URL} target="_blank" rel="noreferrer">Chat on WhatsApp</a>
-          <a className="mail" href={`mailto:${EMAIL}`}>{EMAIL}</a>
+          <a className="btn btn-quiet" href={`mailto:${EMAIL}`} title={EMAIL}>
+            <svg className="btn-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18v12H3zM3 7l9 7 9-7" /></svg>
+            Email me
+          </a>
         </div>
       </div>
       <form className="composer" onSubmit={submit} noValidate>

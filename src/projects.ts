@@ -15,7 +15,8 @@ export const works: Work[] = [
     category: "E-commerce / Social cause",
     blurb:
       "A Hebrew store and home for a movement against gossip and harmful speech, selling bracelets, rings and apparel that carry the message.",
-    image: "/work/lashonhara.jpg",
+    // one of the 7 hero slides from the site, picked again on every page load
+    image: `/work/lashonhara-${1 + Math.floor(Math.random() * 7)}.jpg`,
     url: "https://lashonhara.co.il/",
     isNew: true,
   },
